@@ -2,18 +2,22 @@
 from __future__ import annotations
 
 import csv
+import base64
+import hashlib
+import hmac
+import secrets
 import io
 import os
 import re
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
-from sqlalchemy import Date, Float, Integer, String, create_engine, select
+from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
@@ -58,6 +62,23 @@ class Base(DeclarativeBase):
     pass
 
 
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
+    password_hash: Mapped[str] = mapped_column(String(256))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
+class LoginSession(Base):
+    __tablename__ = "login_sessions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -82,6 +103,61 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(title="SpendSense API", version="1.0.0", description="Local-first transaction analysis API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
+
+
+class RegisterIn(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=12, max_length=256)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    password: str = Field(min_length=1, max_length=256)
+
+
+def password_digest(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
+    return "pbkdf2_sha256$600000$" + base64.b64encode(salt).decode() + "$" + base64.b64encode(digest).decode()
+
+
+def password_matches(password: str, stored: str) -> bool:
+    try:
+        scheme, rounds, salt, expected = stored.split("$")
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), base64.b64decode(salt), int(rounds))
+        return scheme == "pbkdf2_sha256" and hmac.compare_digest(actual, base64.b64decode(expected))
+    except (ValueError, TypeError):
+        return False
+
+
+def profile(user: User) -> dict[str, Any]:
+    return {"id": user.id, "display_name": user.display_name, "email": user.email}
+
+
+def current_user(request: Request, session: Any) -> User | None:
+    token = request.cookies.get("spendsense_session")
+    if not token:
+        return None
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    login = session.scalar(select(LoginSession).where(LoginSession.token_hash == digest))
+    if not login:
+        return None
+    expires = login.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if expires <= datetime.now(timezone.utc):
+        session.delete(login)
+        return None
+    return session.get(User, login.user_id)
+
+
+def set_login_cookie(response: Response, session: Any, user: User) -> None:
+    token = secrets.token_urlsafe(32)
+    session.add(LoginSession(user_id=user.id, token_hash=hashlib.sha256(token.encode()).hexdigest(),
+        expires_at=datetime.now(timezone.utc) + timedelta(days=30)))
+    response.set_cookie("spendsense_session", token, max_age=2592000, httponly=True,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="strict", path="/api")
 
 
 class TransactionIn(BaseModel):
@@ -125,6 +201,59 @@ def classify_rows(training_texts: list[str], labels: list[str], descriptions: li
         confidence = float(max(model.predict_proba([description])[0])) if model else None
         result.append({"category": predicted, "method": "ml" if model else "rules", "confidence": confidence})
     return result
+
+
+@app.post("/api/auth/register", status_code=201)
+def register(payload: RegisterIn, response: Response) -> dict[str, Any]:
+    name, email = payload.name.strip(), payload.email.strip().casefold()
+    if not name or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "Enter a valid name and email address")
+    with Session() as session:
+        if session.scalar(select(User).where(User.email == email)):
+            raise HTTPException(409, "An account with this email already exists")
+        user = User(display_name=name, email=email, password_hash=password_digest(payload.password))
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+        set_login_cookie(response, session, user)
+        session.commit()
+        return profile(user)
+
+
+@app.post("/api/auth/login")
+def login(payload: LoginIn, response: Response) -> dict[str, Any]:
+    with Session() as session:
+        user = session.scalar(select(User).where(User.email == payload.email.strip().casefold()))
+        if not user or not password_matches(payload.password, user.password_hash):
+            raise HTTPException(401, "Email or password is incorrect")
+        set_login_cookie(response, session, user)
+        session.commit()
+        return profile(user)
+
+
+@app.get("/api/auth/me")
+def whoami(request: Request) -> dict[str, Any]:
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        return profile(user)
+
+
+@app.post("/api/auth/logout", status_code=204)
+def logout(request: Request, response: Response) -> Response:
+    token = request.cookies.get("spendsense_session")
+    if token:
+        digest = hashlib.sha256(token.encode()).hexdigest()
+        with Session() as session:
+            login = session.scalar(select(LoginSession).where(LoginSession.token_hash == digest))
+            if login:
+                session.delete(login)
+                session.commit()
+    response.delete_cookie("spendsense_session", path="/api", httponly=True,
+        secure=os.getenv("COOKIE_SECURE", "false").lower() == "true", samesite="strict")
+    response.status_code = 204
+    return response
 
 
 @app.get("/api/health")

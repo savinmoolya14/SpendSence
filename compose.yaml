@@ -1,16 +1,46 @@
 services:
+  spendsense-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: spendsense
+      POSTGRES_USER: spendsense
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - spendsense-db:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spendsense -d spendsense"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  spendsense-api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    environment:
+      DATABASE_URL: postgresql+psycopg://spendsense:${POSTGRES_PASSWORD}@spendsense-db:5432/spendsense
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      spendsense-db:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp:rw,noexec,nosuid,size=16m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
   spendsense-web:
     build:
       context: .
-    image: spendsense-web:local
+      dockerfile: Dockerfile
     ports:
       - "${SPENDSENSE_PORT:-8080}:8080"
+    depends_on:
+      spendsense-api:
+        condition: service_healthy
     restart: unless-stopped
-    init: true
     read_only: true
-    tmpfs:
-      - /tmp:rw,noexec,nosuid,size=16m
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    tmpfs: [/tmp:rw,noexec,nosuid,size=16m]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  spendsense-db:

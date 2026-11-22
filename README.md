@@ -38,23 +38,22 @@ The importer recognizes date, merchant/description/payee/narration, and amount/d
 
 ## Privacy notes
 
-The demo UI stores data in the current browser profile and does not send transactions to the API. The API is a separate, opt-in development service and listens on localhost by default when run with Uvicorn. Use only trusted local environments for real financial data; production deployment needs authentication, authorization, encryption, backups, and a defined retention policy.
+Account profiles, salted password hashes, and hashed sessions are stored in PostgreSQL. Expense data remains local in the browser and is stored under an account-specific key. The old shared local dataset is assigned once to the first account signed in on that browser.
 
 
 ## Production deployment
 
-SpendSense can be deployed as a static, local-first web app. The production container serves only the built frontend; transaction data remains in each user's browser profile.
+SpendSense can be deployed as a static, local-first web app. The deployment runs a frontend, FastAPI account service, and PostgreSQL. Account profiles, password hashes, and hashed session tokens are stored in PostgreSQL; finance content remains in each signed-in user's browser profile.
 
 Requirements: Docker Engine with the Compose plugin.
 
-Run the deployment:
-
+Copy .env.example to .env, set POSTGRES_PASSWORD to a long random secret, then run:
     docker compose up --build -d
 
 Open http://localhost:8080. To change the host port, set SPENDSENSE_PORT before starting Compose. Check container status with docker compose ps; stop it with docker compose down.
 
-For a static hosting provider, run npm ci and npm run build, then publish dist/. Configure SPA fallback to /index.html, avoid caching index.html, and send the security headers defined in nginx.conf. Hashed assets can be cached as immutable. Use HTTPS at the hosting provider or reverse proxy.
+The login service requires the API and PostgreSQL services from Compose; static-only hosting does not provide account login. Use HTTPS at the hosting provider or reverse proxy for any public deployment.
 
 A changed scheme, hostname, or port creates a different browser storage origin. Users should export a SpendSense JSON backup before moving the app to a new origin and restore it after opening the new deployment.
 
-The FastAPI service is not included in the production web container. The current frontend does not call it, and the API has no authentication or user isolation. Keep it on localhost for development; add an authentication and authorization design before exposing it to a network. The optional API uses SQLite by default and needs a managed PostgreSQL database plus backup, migration, and secret-management plans for a separate production deployment.
+Passwords use salted PBKDF2-HMAC-SHA256 hashes. Sessions use HttpOnly, SameSite=Strict cookies with hashed tokens stored in the database. Finance records remain browser-local and are partitioned by account. Serve public deployments behind HTTPS and set COOKIE_SECURE=true. Password reset, email verification, MFA, and database schema migrations are not implemented; plan those before broad public use.
