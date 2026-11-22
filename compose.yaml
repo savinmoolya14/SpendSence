@@ -1,0 +1,16 @@
+services:
+  spendsense-web:
+    build:
+      context: .
+    image: spendsense-web:local
+    ports:
+      - "${SPENDSENSE_PORT:-8080}:8080"
+    restart: unless-stopped
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true

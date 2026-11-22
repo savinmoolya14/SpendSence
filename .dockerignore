@@ -1,0 +1,15 @@
+# Keep local data, credentials, caches, and generated files out of the build context.
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+dist
+.venv
+__pycache__
+*.py[cod]
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
