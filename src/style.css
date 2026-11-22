@@ -3059,3 +3059,7 @@ h1 {
 .tx-editor-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .theme-dark .tx-editor label{color:#b1bdb2}
 .theme-dark .tx-editor input,.theme-dark .tx-editor select{background:#172019;border-color:#37433a;color:#dce6dc}
+
+/* Stronger type scale for the transaction table shown in the activity view. */
+.transaction-page-panel .tx-main b,.transaction-page-panel .tx-amount{font-size:18px !important}.transaction-page-panel .tx-main span,.transaction-page-panel .tx-category,.transaction-page-panel .tx-method,.transaction-page-panel .tx-date{font-size:15px !important}.transaction-page-panel .transaction-row{min-height:68px}
+@media(max-width:560px){.transaction-page-panel .tx-main b,.transaction-page-panel .tx-amount{font-size:17px !important}.transaction-page-panel .tx-main span,.transaction-page-panel .tx-date{font-size:14px !important}.transaction-page-panel .transaction-row{min-height:64px}}
