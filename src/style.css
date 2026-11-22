@@ -3284,3 +3284,10 @@ h1 {
 .backup-created{font-size:11px;color:#969e94;margin-top:8px}.backup-mode-options{display:grid;gap:8px;margin-top:14px}.backup-mode-options label{display:flex;align-items:flex-start;gap:8px;padding:10px;border:1px solid #e8ece6;border-radius:7px;cursor:pointer}.backup-mode-options label.selected{background:#f4f8f2;border-color:#a8c0a6}.backup-mode-options input{margin-top:3px;accent-color:#6f8d73}.backup-mode-options span{display:grid;gap:4px}.backup-mode-options b{font-size:12px;color:#586358}.backup-mode-options small{font-size:11px;line-height:1.4;color:#929a91}
 .theme-dark .backup-file-name,.theme-dark .backup-count-grid>div{background:#172019;border-color:#354239}.theme-dark .backup-file-name b,.theme-dark .backup-mode-options b{color:#dce6dc}.theme-dark .backup-count-grid span,.theme-dark .backup-created,.theme-dark .backup-mode-options small{color:#b1bdb2}.theme-dark .backup-mode-options label{border-color:#354239}.theme-dark .backup-mode-options label.selected{background:#202e24;border-color:#668368}
 @media(max-width:560px){.backup-count-grid{grid-template-columns:1fr 1fr}.backup-actions .clear-button{margin-left:0}.backup-actions{gap:6px}}
+
+.tx-date-range .quick-range-label select{height:31px;border:1px solid #e8eae6;border-radius:6px;padding:0 7px;background:#fff;color:#697068;font-size:12px}
+.bulk-select-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.page-size-select{display:inline-flex;align-items:center;gap:5px;color:#858d84;font-size:11px}.page-size-select select{height:27px;border:1px solid #e4e8e2;border-radius:5px;background:#fff;color:#697068;padding:0 4px;font-size:11px}
+.bulk-actions select{max-width:180px}
+.theme-dark .tx-date-range .quick-range-label select,.theme-dark .page-size-select select{background:#172019;border-color:#37433a;color:#dce6dc}.theme-dark .page-size-select{color:#b1bdb2}
+@media(max-width:560px){.tx-date-range .quick-range-label{flex:1 1 100%}.tx-date-range .quick-range-label select{width:100%}.bulk-select-controls{width:100%}.page-size-select{margin-right:auto}.bulk-actions select{max-width:none}}
