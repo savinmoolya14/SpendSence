@@ -22,3 +22,7 @@ body{font-size:16px}
 .theme-dark .modal-close{color:#aab6aa}.theme-dark .modal-close:hover{background:#2a352c}.theme-dark .modal-card h2,.theme-dark .csv-note b,.theme-dark .rule-category,.theme-dark .privacy-feature b{color:#e1e9e1}.theme-dark .rule-create label,.theme-dark .modal-intro,.theme-dark .csv-note span,.theme-dark .privacy-feature p{color:#aab6aa}
 .theme-dark .budget-editor-row,.theme-dark .budget-editor{border-color:#303b32}.theme-dark .toast{background:#1d2920;border-color:#415844;color:#c4ddc2}
 @media(max-width:560px){.theme-toggle{width:33px;padding:0}.theme-toggle span{display:none}.title-break{display:block}}
+
+/* Keep every label, caption, and helper line comfortably readable. */
+.app-shell *:not(svg):not(path){font-size:max(12px,1em)}
+.app-shell .recharts-cartesian-axis-tick-value{font-size:12px !important}
