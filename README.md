@@ -8,21 +8,13 @@ Requirements: Node.js 20+ and Python 3.11+.
 
 ```powershell
 npm install
-npm run dev
-```
-
-Open the URL printed by Vite (normally `http://localhost:5173`). The dashboard ships with an illustrative June 2025 transaction set so you can explore it immediately. All browser data lives in `localStorage` on the device. Importing a CSV, setting budgets, creating categorization rules, asking questions, and exporting a CSV work without the API.
-
-### Run the API
-
-```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 uvicorn backend.app:app --reload
 ```
 
-The API defaults to local SQLite at `./spendsense.db`. Set `DATABASE_URL` to a PostgreSQL SQLAlchemy URL to use PostgreSQL instead. Swagger docs are at `http://localhost:8000/docs`.
+Keep the API running. In a second terminal, run `npm run dev` and open `http://localhost:5173`. Vite proxies sign-in requests to the local API. The API defaults to SQLite at `./spendsense.db`; set `DATABASE_URL` to use PostgreSQL. Swagger docs are at `http://localhost:8000/docs`.
 
 ## Features
 
@@ -47,13 +39,22 @@ SpendSense can be deployed as a static, local-first web app. The deployment runs
 
 Requirements: Docker Engine with the Compose plugin.
 
-Copy .env.example to .env, set POSTGRES_PASSWORD to a long random secret, then run:
+Copy .env.example to .env, set both database passwords to separate random 64-character hexadecimal values, then run:
     docker compose up --build -d
 
-Open http://localhost:8080. To change the host port, set SPENDSENSE_PORT before starting Compose. Check container status with docker compose ps; stop it with docker compose down.
+Open http://localhost:8080 for local use. The app binds only to 127.0.0.1 so a TLS reverse proxy can be placed in front. Do not expose the HTTP port publicly. Set SPENDSENSE_PORT to change the local bind port.
 
-The login service requires the API and PostgreSQL services from Compose; static-only hosting does not provide account login. Use HTTPS at the hosting provider or reverse proxy for any public deployment.
+The login service requires the API and PostgreSQL services from Compose; static-only hosting does not provide account login. Configure a same-host TLS reverse proxy that forwards the original client IP in X-Forwarded-For, redirects HTTP to HTTPS, and emits HSTS. Its HTTPS origin must match PUBLIC_ORIGIN and COOKIE_SECURE must be true.
 
 A changed scheme, hostname, or port creates a different browser storage origin. Users should export a SpendSense JSON backup before moving the app to a new origin and restore it after opening the new deployment.
 
-Passwords use salted PBKDF2-HMAC-SHA256 hashes. Sessions use HttpOnly, SameSite=Strict cookies with hashed tokens stored in the database. Finance records remain browser-local and are partitioned by account. Serve public deployments behind HTTPS and set COOKIE_SECURE=true. Password reset, email verification, MFA, and database schema migrations are not implemented; plan those before broad public use.
+Passwords use salted PBKDF2-HMAC-SHA256 hashes. Sessions use HttpOnly, SameSite=Strict cookies with hashed tokens in PostgreSQL. Auth requests require the configured Origin, and Nginx limits auth traffic per client IP. The API and database have no published ports and use isolated networks. PostgreSQL has a separate superuser password and a restricted application role. Finance records remain browser-local and partitioned by account. Password reset, email verification, MFA, and managed schema migrations are not implemented. Encrypt the host disk or database volume at rest. Back up PostgreSQL regularly and test recovery before relying on the service. Keep browser JSON backups separate; those contain the actual finance data.
+
+Back up account records from PowerShell with:
+
+```powershell
+New-Item -ItemType Directory -Force backups
+docker compose exec -T spendsense-db pg_dump -U spendsense_app -d spendsense > backups/spendsense-accounts.sql
+```
+
+The backup directory is ignored by Git. Store copies outside the host and test restoring to an empty database. Use the app's JSON backup/export for transactions, which are not stored in PostgreSQL.

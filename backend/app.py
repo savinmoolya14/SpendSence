@@ -102,7 +102,14 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="SpendSense API", version="1.0.0", description="Local-first transaction analysis API", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_methods=["GET", "POST", "DELETE"], allow_headers=["*"])
+app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
+PUBLIC_ORIGIN = os.getenv("PUBLIC_ORIGIN", os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")[0]).rstrip("/")
+
+
+def validate_request_origin(request: Request) -> None:
+    origin = request.headers.get("origin", "").rstrip("/")
+    if not origin or not hmac.compare_digest(origin, PUBLIC_ORIGIN):
+        raise HTTPException(403, "Request origin is not allowed")
 
 
 class RegisterIn(BaseModel):
@@ -204,7 +211,8 @@ def classify_rows(training_texts: list[str], labels: list[str], descriptions: li
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(payload: RegisterIn, response: Response) -> dict[str, Any]:
+def register(payload: RegisterIn, response: Response, request: Request) -> dict[str, Any]:
+    validate_request_origin(request)
     name, email = payload.name.strip(), payload.email.strip().casefold()
     if not name or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Enter a valid name and email address")
@@ -221,7 +229,8 @@ def register(payload: RegisterIn, response: Response) -> dict[str, Any]:
 
 
 @app.post("/api/auth/login")
-def login(payload: LoginIn, response: Response) -> dict[str, Any]:
+def login(payload: LoginIn, response: Response, request: Request) -> dict[str, Any]:
+    validate_request_origin(request)
     with Session() as session:
         user = session.scalar(select(User).where(User.email == payload.email.strip().casefold()))
         if not user or not password_matches(payload.password, user.password_hash):
@@ -242,6 +251,7 @@ def whoami(request: Request) -> dict[str, Any]:
 
 @app.post("/api/auth/logout", status_code=204)
 def logout(request: Request, response: Response) -> Response:
+    validate_request_origin(request)
     token = request.cookies.get("spendsense_session")
     if token:
         digest = hashlib.sha256(token.encode()).hexdigest()

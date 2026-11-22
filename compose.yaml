@@ -3,44 +3,61 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: spendsense
-      POSTGRES_USER: spendsense
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_USER: spendsense_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD in .env}
+      SPENDSENSE_DB_PASSWORD: ${SPENDSENSE_DB_PASSWORD:?Set SPENDSENSE_DB_PASSWORD in .env}
     volumes:
       - spendsense-db:/var/lib/postgresql/data
+      - ./deploy/init-db-role.sh:/docker-entrypoint-initdb.d/10-init-db-role.sh:ro
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U spendsense -d spendsense"]
+      test: ["CMD-SHELL", "pg_isready -U spendsense_admin -d spendsense"]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - backend
   spendsense-api:
     build:
       context: .
       dockerfile: Dockerfile.api
     environment:
-      DATABASE_URL: postgresql+psycopg://spendsense:${POSTGRES_PASSWORD}@spendsense-db:5432/spendsense
-      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DATABASE_URL: postgresql+psycopg://spendsense_app:${SPENDSENSE_DB_PASSWORD}@spendsense-db:5432/spendsense
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env}
+      CORS_ORIGINS: ${PUBLIC_ORIGIN:?Set PUBLIC_ORIGIN in .env}
     depends_on:
       spendsense-db:
         condition: service_healthy
     restart: unless-stopped
     read_only: true
-    tmpfs: [/tmp:rw,noexec,nosuid,size=16m]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    networks:
+      - frontend
+      - backend
   spendsense-web:
     build:
       context: .
       dockerfile: Dockerfile
     ports:
-      - "${SPENDSENSE_PORT:-8080}:8080"
+      - "127.0.0.1:${SPENDSENSE_PORT:-8080}:8080"
     depends_on:
       spendsense-api:
         condition: service_healthy
     restart: unless-stopped
     read_only: true
-    tmpfs: [/tmp:rw,noexec,nosuid,size=16m]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=16m
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
+    networks:
+      - frontend
 volumes:
   spendsense-db:
+networks:
+  frontend:
+  backend:
+    internal: true
