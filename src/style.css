@@ -3297,3 +3297,34 @@ h1 {
 .theme-dark .budget-month-nav b{color:#dce6dc}.theme-dark .budget-month-nav small{color:#b1bdb2}.theme-dark .budget-pace-banner{background:#202e24;border-color:#35463a}.theme-dark .budget-pace-banner b,.theme-dark .budget-pace-banner strong{color:#bdd3ba}.theme-dark .budget-pace-banner small{color:#aab9a9}.theme-dark .budget-pace-banner.pace-over{background:#332521;border-color:#563c31}.theme-dark .budget-pace-banner.pace-over b,.theme-dark .budget-pace-banner.pace-over strong{color:#e4b5a1}
 @media(max-width:820px){.budget-title-actions{flex-wrap:wrap}.budget-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.budget-title-actions{width:100%;justify-content:space-between}.budget-month-nav>span{min-width:110px}.budget-summary-grid{grid-template-columns:1fr 1fr}.budget-summary-card{padding:10px 8px;grid-template-columns:25px 1fr;column-gap:7px}.budget-summary-card>b{font-size:13px}.budget-summary-card>span:nth-child(2){font-size:12px}.budget-pace-banner{align-items:flex-start;padding:10px}.budget-pace-banner strong{display:none}}
+
+.insight-stats-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 13px}
+.insight-stat{display:flex;flex-direction:column;gap:6px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:9px}
+.insight-stat>span,.insight-stat>small{font-size:12px;color:var(--muted)}
+.insight-stat>b{font-size:21px;color:var(--ink);overflow-wrap:anywhere}
+.insight-stat>small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.insight-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:13px;margin-bottom:13px}
+.insight-detail-panel,.budget-watch-panel{padding:16px}
+.weekday-list,.merchant-rank-list,.budget-watch-list{display:flex;flex-direction:column}
+.weekday-row{display:grid;grid-template-columns:78px minmax(50px,1fr) 84px;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line);font-size:12px}
+.weekday-row:last-child,.merchant-rank-row:last-child,.budget-watch-row:last-child{border-bottom:0}
+.weekday-row>i,.budget-watch-row>div>i{height:7px;border-radius:99px;background:var(--soft);overflow:hidden}
+.weekday-row>i>b,.budget-watch-row>div>i>b{display:block;height:100%;border-radius:inherit;background:#718f77}
+.weekday-row>strong,.merchant-rank-row>strong{font-size:12px;text-align:right}
+.merchant-rank-row{display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line)}
+.merchant-rank-row>span{display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:var(--soft);font-size:11px}
+.merchant-rank-row>b{font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.merchant-rank-row small{display:block;margin-top:3px;font-size:11px;font-weight:400;color:var(--muted)}
+.budget-watch-panel{margin-bottom:13px}
+.budget-watch-panel .panel-header{align-items:center}
+.budget-remaining{font-size:16px;text-align:right}
+.budget-remaining small{display:block;margin-top:3px;font-size:10px;font-weight:400;color:var(--muted)}
+.budget-watch-row{display:grid;grid-template-columns:minmax(110px,180px) minmax(0,1fr);gap:15px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.budget-watch-row>span{display:flex;align-items:center;gap:7px;font-size:12px}
+.budget-watch-row>span>i{width:8px;height:8px;border-radius:50%}
+.budget-watch-row>div{display:grid;grid-template-columns:minmax(50px,1fr) 150px;gap:12px;align-items:center}
+.budget-watch-row>div>small{text-align:right;color:var(--muted);font-size:11px}
+.budget-watch-row>div>i>b.over-limit{background:#d37a73}
+.insight-empty{margin:10px 0 2px;color:var(--muted);font-size:13px}
+@media(max-width:820px){.insight-stats-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.insight-detail-grid{grid-template-columns:1fr}}
+@media(max-width:560px){.insight-stats-grid{gap:8px}.insight-stat{padding:11px}.insight-stat>b{font-size:18px}.weekday-row{grid-template-columns:65px minmax(40px,1fr) 70px;gap:7px}.budget-watch-row{grid-template-columns:1fr;gap:7px}.budget-watch-row>div{grid-template-columns:minmax(40px,1fr) 125px}.budget-watch-panel .panel-header{align-items:flex-start}}
