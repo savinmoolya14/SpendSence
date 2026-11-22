@@ -3339,3 +3339,24 @@ h1 {
 .theme-dark .range-error{color:#e6a39b}
 @media(max-width:820px){.tx-controls{align-items:stretch;flex-direction:column}.tx-controls>.search-box{width:100%}.control-right{justify-content:flex-start}.method-filter{flex:1 1 130px}}
 @media(max-width:560px){.control-right{display:grid;grid-template-columns:1fr 1fr}.control-right>.select-wrap,.control-right>.filter-wrap{min-width:0;width:100%}.control-right>.filter-wrap .filter-button{width:100%;justify-content:center}.control-right>.sort-select{grid-column:1/-1}.tx-date-range .range-error{width:100%}}
+.budget-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px}
+.budget-controls .search-box{height:36px;width:min(300px,100%)}
+.budget-controls .search-box input{font-size:13px}
+.budget-controls .select-wrap{height:36px;min-width:160px}
+.budget-controls .select-wrap select{font-size:12px}
+.budget-controls>span{margin-left:auto;color:var(--muted);font-size:12px}
+.budget-card-progress-label{display:flex;justify-content:space-between;margin:8px 0 4px;color:#758075;font-size:11px}
+.budget-card-foot{gap:8px}
+.budget-card-foot>span{font-size:11px}
+.budget-edit-link{display:inline-flex;align-items:center;gap:4px;padding:3px 0;border:0;background:transparent;color:#6b876c;font-size:11px;font-weight:600;cursor:pointer}
+.budget-projection-warning{margin-top:8px;padding:6px 8px;border-radius:5px;background:#fbf2ee;color:#a16e59;font-size:11px}
+.budget-card-unbudgeted{border-style:dashed}
+.budget-today-button{white-space:nowrap}
+.budget-empty{min-height:140px}
+.theme-dark .budget-card-progress-label{color:#b1bdb2}
+.theme-dark .budget-edit-link{color:#a9c2a8}
+.theme-dark .budget-projection-warning{background:#332521;color:#e4b5a1}
+.theme-dark .budget-controls .search-box,.theme-dark .budget-controls .select-wrap{background:#172019;border-color:#37433a;color:#dce6dc}
+.theme-dark .budget-controls .search-box input,.theme-dark .budget-controls .select-wrap select{color:#dce6dc}
+.theme-dark .budget-card-unbudgeted{border-color:#59604d}
+@media(max-width:560px){.budget-controls{align-items:stretch}.budget-controls .search-box,.budget-controls .select-wrap{width:100%}.budget-controls>span{margin:0}.budget-card-progress-label{font-size:10px}.budget-today-button{padding:0 5px;font-size:11px}}
