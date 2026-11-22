@@ -26,3 +26,7 @@ body{font-size:16px}
 /* Keep every label, caption, and helper line comfortably readable. */
 .app-shell *:not(svg):not(path){font-size:max(12px,1em)}
 .app-shell .recharts-cartesian-axis-tick-value{font-size:12px !important}
+
+/* Emphasize transaction details and category labels. */
+.category-link{font-size:14px}.category-count{font-size:12px}.legend-row,.legend-row>b{font-size:13px}.tx-main b,.tx-amount{font-size:13px}.tx-main span,.tx-category,.tx-method,.tx-date{font-size:12px}.transaction-row{min-height:48px}.transaction-page-panel .transaction-row{min-height:55px}
+@media(max-width:560px){.tx-main b,.tx-amount{font-size:13px}.tx-main span,.tx-date{font-size:12px}.transaction-row{min-height:51px}.transaction-page-panel .transaction-row{min-height:53px}.legend-row,.legend-row>b{font-size:13px}}
