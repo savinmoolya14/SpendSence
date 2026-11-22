@@ -3238,3 +3238,10 @@ h1 {
 
 /* Keep every sidebar section reachable on shorter screens. */
 .sidebar{overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#cfd8ce transparent}.sidebar>*{flex-shrink:0}.sidebar .sidebar-bottom{margin-top:auto}.sidebar::-webkit-scrollbar{width:5px}.sidebar::-webkit-scrollbar-thumb{background:#cfd8ce;border-radius:6px}.theme-dark .sidebar{scrollbar-color:#536354 transparent}.theme-dark .sidebar::-webkit-scrollbar-thumb{background:#536354}
+
+.recurring-controls{display:flex;gap:8px;margin-top:13px;padding-bottom:5px}
+.recurring-controls .search-box{width:min(360px,100%)}
+.recurring-controls .select-wrap{min-width:145px}
+.recurring-empty{min-height:180px}
+.theme-dark .recurring-controls .search-box,.theme-dark .recurring-controls .select-wrap{background:#172019;border-color:#37433a;color:#dce6dc}
+@media(max-width:560px){.recurring-controls{flex-direction:column}.recurring-controls .search-box,.recurring-controls .select-wrap{width:100%}}
