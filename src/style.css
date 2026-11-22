@@ -3217,3 +3217,12 @@ h1 {
 .theme-dark .preview-table th,.theme-dark .preview-table td{color:#b7c3b7;border-color:#303b32}
 .theme-dark .preview-warning{background:#302b1e;color:#dec488}
 @media(max-width:560px){.preview-columns{grid-template-columns:1fr}.preview-counts>div{padding:8px}.preview-table{min-width:420px}}
+
+.preview-counts{grid-template-columns:repeat(3,minmax(0,1fr))}
+.preview-counts>div{padding:9px 7px}
+.preview-counts span{line-height:1.2}
+.duplicate-badge{display:inline-block;margin-left:4px;padding:2px 4px;border-radius:4px;background:#f6eee1;color:#977345;font-size:10px;vertical-align:middle}
+.duplicate-note{display:flex;align-items:center;gap:6px;padding:9px;border-radius:6px;background:#eef5ed;color:#628065;font-size:12px}
+.theme-dark .duplicate-badge{background:#39301f;color:#dfc18c}
+.theme-dark .duplicate-note{background:#203025;color:#b9d0b7}
+@media(max-width:560px){.preview-counts>div{padding:8px 5px}.preview-counts span{font-size:11px}}
