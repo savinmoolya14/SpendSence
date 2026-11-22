@@ -11,7 +11,7 @@ const getCategory=(text)=>{ const s=String(text||'').toLowerCase(); const rules=
 const icons={bag:ShoppingBag,utensils:Utensils,car:ArrowRight,shopping:ShoppingBag,repeat:Activity,heart:Heart,zap:Zap,shapes:MoreHorizontal};
 const nowMonth=new Date().getMonth();
 const monthKey=(delta=0)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()+delta);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;};
-function readStore(){try{const s=JSON.parse(localStorage.getItem(STORAGE));if(s?.transactions?.length)return s;}catch{}return {transactions:demoTransactions,budgets:initialBudgets,period:5,customRules:{},dismissed:[]};}
+function readStore(){try{const s=JSON.parse(localStorage.getItem(STORAGE));if(s&&Array.isArray(s.transactions))return s;}catch{}return {transactions:demoTransactions,budgets:initialBudgets,period:5,customRules:{},dismissed:[]};}
 const categoryOf=(t,rules)=>{const text=`${t.merchant} ${t.description||''}`.toLowerCase();const match=Object.entries(rules||{}).filter(([key])=>text.includes(key.toLowerCase())).sort((a,b)=>b[0].length-a[0].length)[0];return match?.[1]||t.category||getCategory(text);};
 
 function App(){

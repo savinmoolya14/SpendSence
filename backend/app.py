@@ -81,27 +81,32 @@ class RuleIn(BaseModel):
     category: str
 
 
+class MerchantIn(BaseModel):
+    merchant: str = Field(min_length=1, max_length=250)
+
+
 def to_dict(row: Transaction) -> dict[str, Any]:
     return {"id": row.id, "date": row.posted_at.isoformat(), "merchant": row.merchant, "amount": row.amount,
             "category": row.category, "location": row.location, "method": row.method}
 
 
-def classify_rows(descriptions: list[str], labels: list[str]) -> list[dict[str, Any]]:
-    """Use word n-grams when enough labeled examples exist, else transparent keyword rules."""
+def classify_rows(training_texts: list[str], labels: list[str], descriptions: list[str]) -> list[dict[str, Any]]:
+    """Learn from saved user-labeled rows, else use transparent keyword rules."""
     from sklearn.feature_extraction.text import TfidfVectorizer
     from sklearn.linear_model import LogisticRegression
     from sklearn.pipeline import make_pipeline
 
     model = None
-    if len(descriptions) >= 8 and len(set(labels)) >= 2 and all(label in VALID_CATEGORIES for label in labels):
+    if len(training_texts) >= 8 and len(set(labels)) >= 2 and all(label in VALID_CATEGORIES for label in labels):
         model = make_pipeline(TfidfVectorizer(ngram_range=(1, 2), strip_accents="unicode", sublinear_tf=True),
                               LogisticRegression(max_iter=600, class_weight="balanced", random_state=7))
-        model.fit(descriptions, labels)
+        model.fit(training_texts, labels)
 
     result = []
     for description in descriptions:
         predicted = model.predict([description])[0] if model else rule_category(description)
-        result.append({"category": predicted, "method": "ml" if model else "rules"})
+        confidence = float(max(model.predict_proba([description])[0])) if model else None
+        result.append({"category": predicted, "method": "ml" if model else "rules", "confidence": confidence})
     return result
 
 
@@ -171,11 +176,15 @@ async def import_csv(file: UploadFile = File(...)) -> dict[str, Any]:
 
 
 @app.post("/api/categorize")
-def categorize(payload: list[RuleIn]) -> list[dict[str, str]]:
+def categorize(payload: list[MerchantIn]) -> list[dict[str, Any]]:
     if len(payload) > 5000:
         raise HTTPException(413, "Classify at most 5000 transactions at a time")
     descriptions = [item.merchant.strip() for item in payload]
-    return classify_rows(descriptions, [item.category for item in payload])
+    with Session() as session:
+        labeled = session.scalars(select(Transaction).where(Transaction.category.in_(VALID_CATEGORIES))).all()
+        training_texts = [row.merchant for row in labeled]
+        labels = [row.category for row in labeled]
+    return classify_rows(training_texts, labels, descriptions)
 
 
 @app.get("/api/summary")
