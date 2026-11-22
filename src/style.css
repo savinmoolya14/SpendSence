@@ -3048,3 +3048,14 @@ h1 {
 /* Give transaction rows a more prominent reading scale. */
 .tx-main b,.tx-amount{font-size:15px}.tx-main span,.tx-date,.tx-category,.tx-method{font-size:13px}.transaction-row{min-height:56px}.transaction-page-panel .transaction-row{min-height:62px}
 @media(max-width:560px){.tx-main b,.tx-amount{font-size:15px}.tx-main span,.tx-date{font-size:13px}.transaction-row{min-height:58px}.transaction-page-panel .transaction-row{min-height:58px}}
+
+.tx-merchant-edit{min-width:0;width:100%;border:0;background:transparent;color:inherit;padding:0;display:flex;align-items:center;justify-content:flex-start;gap:6px;text-align:left;cursor:pointer}
+.tx-merchant-edit b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tx-merchant-edit svg{flex:none;color:#859585;opacity:.65;transition:opacity .15s}
+.tx-merchant-edit:hover svg,.tx-merchant-edit:focus-visible svg{opacity:1}
+.tx-editor{display:grid;gap:12px;margin-top:16px}
+.tx-editor label{display:grid;gap:5px;color:#7c857b;font-size:12px}
+.tx-editor input,.tx-editor select{height:38px;width:100%;border:1px solid #e6eae4;border-radius:6px;background:#fff;padding:0 10px;color:#414a42;font-size:14px}
+.tx-editor-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.theme-dark .tx-editor label{color:#b1bdb2}
+.theme-dark .tx-editor input,.theme-dark .tx-editor select{background:#172019;border-color:#37433a;color:#dce6dc}
