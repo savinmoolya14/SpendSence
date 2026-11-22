@@ -3332,3 +3332,10 @@ h1 {
 .preview-reasons{display:flex;flex-wrap:wrap;gap:6px}
 .preview-reasons span{padding:4px 7px;border-radius:5px;background:#f6f1e7;color:#8c7140;font-size:11px}
 .theme-dark .preview-reasons span{background:#302b1e;color:#dec488}
+
+.method-filter{min-width:125px}
+.range-error{flex:1 1 100%;color:#a4574e;font-size:12px}
+.clear-all-filters{flex:0 0 auto}
+.theme-dark .range-error{color:#e6a39b}
+@media(max-width:820px){.tx-controls{align-items:stretch;flex-direction:column}.tx-controls>.search-box{width:100%}.control-right{justify-content:flex-start}.method-filter{flex:1 1 130px}}
+@media(max-width:560px){.control-right{display:grid;grid-template-columns:1fr 1fr}.control-right>.select-wrap,.control-right>.filter-wrap{min-width:0;width:100%}.control-right>.filter-wrap .filter-button{width:100%;justify-content:center}.control-right>.sort-select{grid-column:1/-1}.tx-date-range .range-error{width:100%}}
