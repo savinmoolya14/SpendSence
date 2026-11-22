@@ -18,8 +18,8 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 
 
 CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
-    "Groceries": ("grocery", "market", "basket", "zepto", "blinkit", "instamart", "supermarket", "fresh"),
-    "Dining": ("restaurant", "cafe", "coffee", "swiggy", "zomato", "food", "kitchen", "grill", "bistro", "pizza"),
+    "Groceries": ("grocery", "market", "basket", "zepto", "blinkit", "instamart", "supermarket", "fresh produce", "fresh market", "freshdirect"),
+    "Dining": ("restaurant", "cafe", "coffee", "freshmenu", "swiggy", "zomato", "food", "kitchen", "grill", "bistro", "pizza"),
     "Transport": ("uber", "ola", "rapido", "metro", "fuel", "petrol", "cab", "bus", "parking"),
     "Shopping": ("amazon", "flipkart", "myntra", "shopping", "store", "mall", "fashion", "book", "h&m"),
     "Subscriptions": ("spotify", "netflix", "subscription", "prime video", "youtube premium", "hotstar"),
@@ -35,6 +35,23 @@ def rule_category(text: str) -> str:
         if any(keyword in normalized for keyword in keywords):
             return category
     return "Other"
+
+
+def parse_amount(value: Any) -> float:
+    text = "".join(char for char in str("" if value is None else value).strip() if char.isdigit() or char in ",.+()-")
+    if not text:
+        return float("nan")
+    text = text.strip("()+-")
+    comma, dot = text.rfind(","), text.rfind(".")
+    if comma >= 0 and dot >= 0:
+        text = text.replace(".", "").replace(",", ".") if comma > dot else text.replace(",", "")
+    elif comma >= 0:
+        decimals = len(text) - comma - 1
+        text = text.replace(",", ".") if decimals in (1, 2) else text.replace(",", "")
+    try:
+        return abs(float(text))
+    except ValueError:
+        return float("nan")
 
 
 class Base(DeclarativeBase):
@@ -126,9 +143,12 @@ def list_transactions(limit: int = 1000) -> list[dict[str, Any]]:
 def add_transaction(payload: TransactionIn) -> dict[str, Any]:
     if payload.category and payload.category not in VALID_CATEGORIES:
         raise HTTPException(422, "Unknown category")
-    category = payload.category or rule_category(payload.merchant)
+    merchant = payload.merchant.strip()
+    if not merchant:
+        raise HTTPException(422, "Merchant cannot be empty")
+    category = payload.category or rule_category(merchant)
     with Session() as session:
-        row = Transaction(posted_at=payload.posted_at, merchant=payload.merchant.strip(), amount=payload.amount,
+        row = Transaction(posted_at=payload.posted_at, merchant=merchant, amount=payload.amount,
                           category=category, location=payload.location.strip(), method=payload.method.strip() or "card")
         session.add(row)
         session.commit()
@@ -144,7 +164,7 @@ async def import_csv(file: UploadFile = File(...)) -> dict[str, Any]:
     if len(raw) > 8 * 1024 * 1024:
         raise HTTPException(413, "CSV must be smaller than 8 MB")
     try:
-        frame = pd.read_csv(io.BytesIO(raw))
+        frame = pd.read_csv(io.BytesIO(raw), sep=None, engine="python", encoding="utf-8-sig")
     except Exception as exc:
         raise HTTPException(400, "Could not parse the CSV file") from exc
     frame.columns = [str(column).strip().casefold() for column in frame.columns]
@@ -154,7 +174,7 @@ async def import_csv(file: UploadFile = File(...)) -> dict[str, Any]:
     if not all((date_col, merchant_col, amount_col)):
         raise HTTPException(422, "CSV needs date, description or merchant, and amount columns")
     parsed_dates = pd.to_datetime(frame[date_col], errors="coerce", dayfirst=True)
-    amounts = pd.to_numeric(frame[amount_col].astype(str).str.replace(r"[^0-9.\-]", "", regex=True), errors="coerce").abs()
+    amounts = pd.to_numeric(frame[amount_col].map(parse_amount), errors="coerce")
     merchants = frame[merchant_col].fillna("").astype(str).str.strip()
     valid = parsed_dates.notna() & amounts.gt(0) & merchants.ne("")
     if not valid.any():
@@ -233,6 +253,8 @@ def apply_rule(payload: RuleIn) -> dict[str, Any]:
     if payload.category not in VALID_CATEGORIES:
         raise HTTPException(422, "Unknown category")
     needle = payload.merchant.strip().casefold()
+    if not needle:
+        raise HTTPException(422, "Merchant rule cannot be empty")
     with Session() as session:
         rows = session.scalars(select(Transaction)).all()
         matched = [row for row in rows if needle in row.merchant.casefold()]
