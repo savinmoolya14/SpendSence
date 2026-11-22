@@ -3267,3 +3267,13 @@ h1 {
 .tx-editor-actions{gap:8px}.tx-editor-actions .clear-button{margin-right:auto}
 .theme-dark .tx-date-range label,.theme-dark .tx-pagination{color:#b1bdb2}.theme-dark .tx-date-range input{background:#172019;border-color:#37433a;color:#dce6dc}.theme-dark .tx-pagination{border-color:#303b32}.theme-dark .tx-pagination>span b{color:#dce6dc}
 @media(max-width:560px){.tx-date-range{flex-wrap:wrap}.tx-date-range label{flex:1;min-width:115px}.tx-date-range .text-button{width:100%;justify-content:flex-start}.tx-pagination{align-items:flex-start;flex-direction:column}.tx-pagination>span{flex-wrap:wrap}.tx-pagination>div{width:100%;justify-content:space-between}.title-actions{flex-wrap:wrap}.tx-editor-actions{flex-wrap:wrap}.tx-editor-actions .clear-button{flex-basis:100%;justify-content:flex-start}}
+
+.transaction-page-panel .transaction-row.selectable-row{grid-template-columns:20px 28px minmax(160px,1.7fr) minmax(100px,1fr) 80px 100px 70px}
+.tx-select,.bulk-page-select input{width:15px;height:15px;accent-color:#6f8d73;cursor:pointer}
+.bulk-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:11px 0;padding:9px 10px;background:#f7f9f6;border:1px solid #edf0eb;border-radius:7px}
+.bulk-page-select{display:flex;align-items:center;gap:7px;color:#697369;font-size:12px;white-space:nowrap}
+.bulk-actions{display:flex;align-items:center;justify-content:flex-end;gap:7px;flex-wrap:wrap}
+.bulk-actions>b{font-size:12px;color:#596359}.bulk-actions select{height:29px;max-width:150px;border:1px solid #e4e9e2;border-radius:5px;padding:0 6px;background:#fff;color:#667066;font-size:11px}
+.bulk-actions .outline-button{height:29px;font-size:11px;padding:0 8px}.bulk-delete{height:29px;border:1px solid #eedbd8;border-radius:5px;background:#fff7f6;color:#b6645d;padding:0 8px;font-size:11px}.bulk-delete:hover{background:#fbedeb}
+.theme-dark .bulk-toolbar{background:#172019;border-color:#354239}.theme-dark .bulk-page-select,.theme-dark .bulk-actions>b{color:#c3cec3}.theme-dark .bulk-actions select{background:#172019;border-color:#37433a;color:#dce6dc}.theme-dark .bulk-delete{background:#332321;border-color:#553431;color:#e1a49e}
+@media(max-width:560px){.transaction-page-panel .transaction-row.selectable-row{grid-template-columns:18px 25px minmax(80px,1fr) 55px 44px;gap:5px}.bulk-toolbar{align-items:flex-start}.bulk-actions{justify-content:flex-start;width:100%}.bulk-actions select{max-width:none;flex:1}.bulk-actions .outline-button,.bulk-delete{padding:0 7px}}
