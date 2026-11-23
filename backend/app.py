@@ -8,10 +8,12 @@ import hmac
 import secrets
 import io
 import os
+import json
 import smtplib
 import ssl
 from email.message import EmailMessage
 import re
+from urllib.parse import quote
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -22,6 +24,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, create_engine, select
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
+from dotenv import load_dotenv
+
+load_dotenv()
 
 
 CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -97,6 +102,15 @@ class EmailVerification(Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class MFASettings(Base):
+    __tablename__ = "mfa_settings"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    secret_ciphertext: Mapped[str] = mapped_column(String(512))
+    enabled: Mapped[bool] = mapped_column(default=False)
+    recovery_hashes: Mapped[str] = mapped_column(String(4000), default="[]")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -154,6 +168,20 @@ class AccountTokenIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
 
 
+class MFACodeIn(BaseModel):
+    code: str = Field(min_length=6, max_length=32)
+
+
+class MFAChallengeIn(BaseModel):
+    challenge: str = Field(min_length=20, max_length=200)
+    code: str = Field(min_length=6, max_length=32)
+
+
+class MFADisableIn(BaseModel):
+    password: str = Field(min_length=1, max_length=256)
+    code: str = Field(min_length=6, max_length=32)
+
+
 def password_digest(password: str) -> str:
     salt = secrets.token_bytes(16)
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000)
@@ -167,6 +195,58 @@ def password_matches(password: str, stored: str) -> bool:
         return scheme == "pbkdf2_sha256" and hmac.compare_digest(actual, base64.b64decode(expected))
     except (ValueError, TypeError):
         return False
+
+
+def _fernet():
+    from cryptography.fernet import Fernet
+
+    key = os.getenv("MFA_ENCRYPTION_KEY", "").strip()
+    if not key:
+        raise HTTPException(503, "Authenticator setup is unavailable until MFA_ENCRYPTION_KEY is configured.")
+    try:
+        return Fernet(key.encode("ascii"))
+    except (ValueError, UnicodeEncodeError):
+        raise HTTPException(503, "MFA_ENCRYPTION_KEY is invalid. Generate a Fernet key and restart the API.") from None
+
+
+def _totp(secret: str, timestamp: int | None = None) -> str:
+    counter = int((datetime.now(timezone.utc).timestamp() if timestamp is None else timestamp) // 30)
+    key = base64.b32decode(secret + "=" * ((8 - len(secret) % 8) % 8), casefold=True)
+    digest = hmac.new(key, counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = (int.from_bytes(digest[offset:offset + 4], "big") & 0x7FFFFFFF) % 1_000_000
+    return f"{value:06d}"
+
+
+def _verify_totp(secret: str, candidate: str) -> bool:
+    if not re.fullmatch(r"\d{6}", candidate):
+        return False
+    now = datetime.now(timezone.utc).timestamp()
+    return any(hmac.compare_digest(_totp(secret, now + offset * 30), candidate) for offset in (-1, 0, 1))
+
+
+def _new_recovery_codes(count: int = 8) -> tuple[list[str], list[str]]:
+    codes = [secrets.token_hex(10).upper() for _ in range(count)]
+    hashes = [hashlib.sha256(code.encode()).hexdigest() for code in codes]
+    return codes, hashes
+
+
+def _verify_mfa_code(settings: MFASettings, candidate: str) -> bool:
+    if re.fullmatch(r"\d{6}", candidate):
+        try:
+            secret = _fernet().decrypt(settings.secret_ciphertext.encode()).decode("ascii")
+        except Exception:
+            return False
+        return _verify_totp(secret, candidate)
+    digest = hashlib.sha256(candidate.strip().replace("-", "").upper().encode()).hexdigest()
+    stored = json.loads(settings.recovery_hashes or "[]")
+    if not isinstance(stored, list):
+        return False
+    for code_hash in stored:
+        if hmac.compare_digest(code_hash, digest):
+            settings.recovery_hashes = json.dumps([item for item in stored if not hmac.compare_digest(item, digest)])
+            return True
+    return False
 
 
 def profile(user: User) -> dict[str, Any]:
@@ -469,6 +549,17 @@ def login(payload: LoginIn, response: Response, request: Request) -> dict[str, A
         verification = session.get(EmailVerification, user.id)
         if verification and verification.verified_at is None:
             raise HTTPException(403, "Verify your email before signing in. You can request a new verification link.")
+        mfa = session.get(MFASettings, user.id)
+        if mfa and mfa.enabled:
+            now = datetime.now(timezone.utc)
+            session.query(AccountToken).filter(AccountToken.user_id == user.id,
+                AccountToken.purpose == "login_mfa").delete(synchronize_session=False)
+            challenge = secrets.token_urlsafe(32)
+            session.add(AccountToken(user_id=user.id, purpose="login_mfa",
+                token_hash=hashlib.sha256(challenge.encode()).hexdigest(),
+                expires_at=now + timedelta(minutes=5)))
+            session.commit()
+            return {"mfa_required": True, "challenge": challenge}
         set_login_cookie(response, session, user)
         session.commit()
         return profile(user)
@@ -533,6 +624,115 @@ def revoke_other_sessions(request: Request) -> dict[str, int]:
                 revoked += 1
         session.commit()
         return {"revoked": revoked}
+
+
+@app.get("/api/auth/mfa/status")
+def mfa_status(request: Request) -> dict[str, bool]:
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        settings = session.get(MFASettings, user.id)
+        return {"enabled": bool(settings and settings.enabled)}
+
+
+@app.post("/api/auth/mfa/setup")
+def mfa_setup(request: Request) -> dict[str, str]:
+    validate_request_origin(request)
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        settings = session.get(MFASettings, user.id)
+        if settings and settings.enabled:
+            raise HTTPException(409, "Authenticator MFA is already enabled.")
+        fernet = _fernet()
+        secret = base64.b32encode(secrets.token_bytes(20)).decode("ascii").rstrip("=")
+        if not settings:
+            settings = MFASettings(user_id=user.id, secret_ciphertext=fernet.encrypt(secret.encode()).decode(), enabled=False)
+            session.add(settings)
+        else:
+            settings.secret_ciphertext = fernet.encrypt(secret.encode()).decode()
+        session.commit()
+        label = quote(user.email, safe="")
+        uri = f"otpauth://totp/{quote('SpendSense:' + user.email, safe='')}?secret={secret}&issuer=SpendSense&algorithm=SHA1&digits=6&period=30"
+        try:
+            import qrcode
+            image = qrcode.make(uri)
+            output = io.BytesIO()
+            image.save(output, format="PNG")
+        except ImportError:
+            raise HTTPException(503, "QR setup requires the qrcode package. Install the project requirements and restart the API.") from None
+        qr = base64.b64encode(output.getvalue()).decode("ascii")
+        return {"secret": secret, "qr_data_url": "data:image/png;base64," + qr, "account": label}
+
+
+@app.post("/api/auth/mfa/enable")
+def mfa_enable(payload: MFACodeIn, request: Request) -> dict[str, Any]:
+    validate_request_origin(request)
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        settings = session.get(MFASettings, user.id)
+        if not settings or settings.enabled:
+            raise HTTPException(409, "Start authenticator setup before enabling MFA.")
+        try:
+            secret = _fernet().decrypt(settings.secret_ciphertext.encode()).decode("ascii")
+        except Exception:
+            raise HTTPException(503, "Could not read the configured MFA secret.") from None
+        if not _verify_totp(secret, payload.code):
+            raise HTTPException(400, "That authenticator code is not valid. Try the current six-digit code.")
+        codes, hashes = _new_recovery_codes()
+        settings.recovery_hashes = json.dumps(hashes)
+        settings.enabled = True
+        session.commit()
+        return {"enabled": True, "recovery_codes": codes}
+
+
+@app.post("/api/auth/mfa/disable")
+def mfa_disable(payload: MFADisableIn, request: Request) -> dict[str, bool]:
+    validate_request_origin(request)
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        if not password_matches(payload.password, user.password_hash):
+            raise HTTPException(401, "Password is incorrect.")
+        settings = session.get(MFASettings, user.id)
+        if not settings or not settings.enabled or not _verify_mfa_code(settings, payload.code):
+            raise HTTPException(400, "Authenticator or recovery code is not valid.")
+        settings.enabled = False
+        settings.secret_ciphertext = ""
+        settings.recovery_hashes = "[]"
+        token = request.cookies.get("spendsense_session", "")
+        current_hash = hashlib.sha256(token.encode()).hexdigest()
+        sessions = session.scalars(select(LoginSession).where(LoginSession.user_id == user.id)).all()
+        for login_session in sessions:
+            if not hmac.compare_digest(login_session.token_hash, current_hash):
+                session.delete(login_session)
+        session.commit()
+        return {"enabled": False}
+
+
+@app.post("/api/auth/mfa/complete")
+def mfa_complete(payload: MFAChallengeIn, request: Request, response: Response) -> dict[str, Any]:
+    validate_request_origin(request)
+    digest = hashlib.sha256(payload.challenge.encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    with Session() as session:
+        challenge = session.scalar(select(AccountToken).where(AccountToken.token_hash == digest,
+            AccountToken.purpose == "login_mfa", AccountToken.expires_at > now))
+        if not challenge:
+            raise HTTPException(401, "This sign-in challenge is invalid or has expired. Sign in again.")
+        user = session.get(User, challenge.user_id)
+        settings = session.get(MFASettings, challenge.user_id)
+        if not user or not settings or not settings.enabled or not _verify_mfa_code(settings, payload.code):
+            raise HTTPException(401, "Authenticator or recovery code is not valid.")
+        session.delete(challenge)
+        set_login_cookie(response, session, user)
+        session.commit()
+        return profile(user)
 
 
 @app.get("/api/health")
