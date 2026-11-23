@@ -8,13 +8,16 @@ import hmac
 import secrets
 import io
 import os
+import smtplib
+import ssl
+from email.message import EmailMessage
 import re
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from sqlalchemy import Date, DateTime, Float, ForeignKey, Integer, String, create_engine, select
@@ -79,6 +82,15 @@ class LoginSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class AccountToken(Base):
+    __tablename__ = "account_tokens"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(32), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -121,6 +133,15 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=1, max_length=256)
+
+
+class EmailIn(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+
+class PasswordResetIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
+    password: str = Field(min_length=12, max_length=256)
 
 
 def password_digest(password: str) -> str:
@@ -208,6 +229,99 @@ def classify_rows(training_texts: list[str], labels: list[str], descriptions: li
         confidence = float(max(model.predict_proba([description])[0])) if model else None
         result.append({"category": predicted, "method": "ml" if model else "rules", "confidence": confidence})
     return result
+
+
+def send_password_reset_email(email: str, token: str) -> bool:
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = os.getenv("SMTP_FROM", "").strip()
+    if not host or not sender:
+        return False
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username, password = os.getenv("SMTP_USERNAME", ""), os.getenv("SMTP_PASSWORD", "")
+    origin = os.getenv("PUBLIC_ORIGIN", "http://localhost:5173").rstrip("/")
+    reset_url = origin + "/#reset_token=" + token
+    message = EmailMessage()
+    message["Subject"] = "Reset your SpendSense password"
+    message["From"], message["To"] = sender, email
+    message.set_content("A password reset was requested for your SpendSense account.\n\n"
+                        "Open this link within 30 minutes to set a new password: " + reset_url +
+                        "\n\nIf you did not request this, you can ignore this message.")
+    context = ssl.create_default_context()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=10, context=context) as client:
+            if username:
+                client.login(username, password)
+            client.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=10) as client:
+            client.ehlo()
+            client.starttls(context=context)
+            client.ehlo()
+            if username:
+                client.login(username, password)
+            client.send_message(message)
+    return True
+
+
+def deliver_password_reset_email(email: str, token: str) -> None:
+    try:
+        if send_password_reset_email(email, token):
+            return
+    except (OSError, smtplib.SMTPException):
+        pass
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with Session() as session:
+        session.query(AccountToken).filter(AccountToken.token_hash == digest).delete()
+        session.commit()
+
+
+@app.post("/api/auth/password-reset/request")
+def request_password_reset(payload: EmailIn, request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
+    validate_request_origin(request)
+    email = payload.email.strip().casefold()
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        with Session() as session:
+            user = session.scalar(select(User).where(User.email == email))
+            if user and os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip():
+                now = datetime.now(timezone.utc)
+                recent = session.scalar(select(AccountToken).where(
+                    AccountToken.user_id == user.id,
+                    AccountToken.purpose == "password_reset",
+                    AccountToken.expires_at > now,
+                ))
+                if not recent:
+                    token = secrets.token_urlsafe(32)
+                    session.add(AccountToken(user_id=user.id, purpose="password_reset",
+                        token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                        expires_at=now + timedelta(minutes=30)))
+                    session.commit()
+                    background_tasks.add_task(deliver_password_reset_email, email, token)
+    return {"message": "If an account matches that address, password reset instructions will be sent."}
+
+
+@app.post("/api/auth/password-reset/confirm")
+def confirm_password_reset(payload: PasswordResetIn, request: Request) -> dict[str, str]:
+    validate_request_origin(request)
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    with Session() as session:
+        reset = session.scalar(select(AccountToken).where(
+            AccountToken.token_hash == token_hash,
+            AccountToken.purpose == "password_reset",
+            AccountToken.expires_at > now,
+        ))
+        if not reset:
+            raise HTTPException(400, "This password reset link is invalid or has expired.")
+        user = session.get(User, reset.user_id)
+        if not user:
+            session.delete(reset)
+            session.commit()
+            raise HTTPException(400, "This password reset link is invalid or has expired.")
+        user.password_hash = password_digest(payload.password)
+        session.query(LoginSession).filter(LoginSession.user_id == user.id).delete(synchronize_session=False)
+        session.query(AccountToken).filter(AccountToken.user_id == user.id).delete(synchronize_session=False)
+        session.commit()
+    return {"message": "Your password was changed. Sign in with the new password."}
 
 
 @app.post("/api/auth/register", status_code=201)

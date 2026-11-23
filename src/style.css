@@ -3426,3 +3426,4 @@ h1 {
 .category-create-form label { display: grid; flex: 1; gap: 7px; }
 .category-create-form input { min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid #d7ddd7; border-radius: 8px; background: var(--panel); color: var(--ink); }
 @media (max-width: 520px) { .category-create-form { align-items: stretch; flex-direction: column; } }
+.auth-notice{padding:10px;border-radius:8px;background:#eef5ed;color:#456c4d}
