@@ -3449,3 +3449,4 @@ h1 {
 .cashflow-summary b { font-size: 17px; }
 .theme-dark .cashflow-summary > div { background: #172019; }
 @media (max-width: 560px) { .cashflow-summary { grid-template-columns: 1fr; } .cashflow-range-select { width: 125px; } }
+.bulk-actions>b{flex:1 1 100%}
