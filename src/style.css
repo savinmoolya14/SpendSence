@@ -3442,3 +3442,10 @@ h1 {
 .category-create-form input { min-width: 0; min-height: 42px; padding: 9px 12px; border: 1px solid #d7ddd7; border-radius: 8px; background: var(--panel); color: var(--ink); }
 @media (max-width: 520px) { .category-create-form { align-items: stretch; flex-direction: column; } }
 .auth-notice{padding:10px;border-radius:8px;background:#eef5ed;color:#456c4d}
+.cashflow-range-select { width: 150px; flex: 0 0 auto; }
+.cashflow-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
+.cashflow-summary > div { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.cashflow-summary span { color: var(--muted); font-size: 12px; }
+.cashflow-summary b { font-size: 17px; }
+.theme-dark .cashflow-summary > div { background: #172019; }
+@media (max-width: 560px) { .cashflow-summary { grid-template-columns: 1fr; } .cashflow-range-select { width: 125px; } }
