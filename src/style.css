@@ -652,6 +652,14 @@ h1 {
     color: #6c946b
 }
 
+.tx-amount.income-amount {
+    color: #3d996b
+}
+
+.theme-dark .tx-amount.income-amount {
+    color: #81c99a
+}
+
 .negative {
     color: #c4766f
 }
