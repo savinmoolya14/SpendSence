@@ -266,6 +266,41 @@ def logout(request: Request, response: Response) -> Response:
     return response
 
 
+@app.get("/api/auth/sessions")
+def list_sessions(request: Request) -> list[dict[str, Any]]:
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        token = request.cookies.get("spendsense_session", "")
+        current_hash = hashlib.sha256(token.encode()).hexdigest()
+        rows = session.scalars(select(LoginSession).where(
+            LoginSession.user_id == user.id,
+            LoginSession.expires_at > datetime.now(timezone.utc),
+        ).order_by(LoginSession.expires_at)).all()
+        return [{"current": hmac.compare_digest(row.token_hash, current_hash),
+                 "expires_at": row.expires_at.isoformat()} for row in rows]
+
+
+@app.post("/api/auth/sessions/revoke-others")
+def revoke_other_sessions(request: Request) -> dict[str, int]:
+    validate_request_origin(request)
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to continue")
+        token = request.cookies.get("spendsense_session", "")
+        current_hash = hashlib.sha256(token.encode()).hexdigest()
+        rows = session.scalars(select(LoginSession).where(LoginSession.user_id == user.id)).all()
+        revoked = 0
+        for row in rows:
+            if not hmac.compare_digest(row.token_hash, current_hash):
+                session.delete(row)
+                revoked += 1
+        session.commit()
+        return {"revoked": revoked}
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "storage": "postgresql" if engine.dialect.name == "postgresql" else "sqlite"}
