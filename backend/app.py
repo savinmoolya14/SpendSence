@@ -91,6 +91,12 @@ class AccountToken(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
 
 
+class EmailVerification(Base):
+    __tablename__ = "email_verifications"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class Transaction(Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -142,6 +148,10 @@ class EmailIn(BaseModel):
 class PasswordResetIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     password: str = Field(min_length=12, max_length=256)
+
+
+class AccountTokenIn(BaseModel):
+    token: str = Field(min_length=20, max_length=200)
 
 
 def password_digest(password: str) -> str:
@@ -263,6 +273,99 @@ def send_password_reset_email(email: str, token: str) -> bool:
     return True
 
 
+def send_email_verification(email: str, token: str) -> bool:
+    host = os.getenv("SMTP_HOST", "").strip()
+    sender = os.getenv("SMTP_FROM", "").strip()
+    if not host or not sender:
+        return False
+    port = int(os.getenv("SMTP_PORT", "587"))
+    username, password = os.getenv("SMTP_USERNAME", ""), os.getenv("SMTP_PASSWORD", "")
+    origin = os.getenv("PUBLIC_ORIGIN", "http://localhost:5173").rstrip("/")
+    message = EmailMessage()
+    message["Subject"] = "Verify your SpendSense email"
+    message["From"], message["To"] = sender, email
+    message.set_content("Verify your SpendSense account within 24 hours using this link: " +
+                        origin + "/#verify_token=" + token +
+                        "\n\nIf you did not create this account, you can ignore this message.")
+    context = ssl.create_default_context()
+    if port == 465:
+        with smtplib.SMTP_SSL(host, port, timeout=10, context=context) as client:
+            if username:
+                client.login(username, password)
+            client.send_message(message)
+    else:
+        with smtplib.SMTP(host, port, timeout=10) as client:
+            client.ehlo()
+            client.starttls(context=context)
+            client.ehlo()
+            if username:
+                client.login(username, password)
+            client.send_message(message)
+    return True
+
+
+def deliver_email_verification(email: str, token: str) -> None:
+    try:
+        if send_email_verification(email, token):
+            return
+    except (OSError, smtplib.SMTPException):
+        pass
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    with Session() as session:
+        session.query(AccountToken).filter(AccountToken.token_hash == digest).delete()
+        session.commit()
+
+
+@app.post("/api/auth/email-verification/request")
+def request_email_verification(payload: EmailIn, request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
+    validate_request_origin(request)
+    email = payload.email.strip().casefold()
+    if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) and os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip():
+        with Session() as session:
+            user = session.scalar(select(User).where(User.email == email))
+            status = session.get(EmailVerification, user.id) if user else None
+            if user and status and status.verified_at is None:
+                now = datetime.now(timezone.utc)
+                recent = session.scalar(select(AccountToken).where(
+                    AccountToken.user_id == user.id,
+                    AccountToken.purpose == "email_verification",
+                    AccountToken.expires_at > now + timedelta(hours=23),
+                ))
+                if not recent:
+                    session.query(AccountToken).filter(AccountToken.user_id == user.id,
+                        AccountToken.purpose == "email_verification").delete(synchronize_session=False)
+                    token = secrets.token_urlsafe(32)
+                    session.add(AccountToken(user_id=user.id, purpose="email_verification",
+                        token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                        expires_at=now + timedelta(hours=24)))
+                    session.commit()
+                    background_tasks.add_task(deliver_email_verification, email, token)
+    return {"message": "If the address needs verification, instructions will be sent."}
+
+
+@app.post("/api/auth/email-verification/confirm")
+def confirm_email_verification(payload: AccountTokenIn, request: Request) -> dict[str, str]:
+    validate_request_origin(request)
+    token_hash = hashlib.sha256(payload.token.encode()).hexdigest()
+    now = datetime.now(timezone.utc)
+    with Session() as session:
+        token = session.scalar(select(AccountToken).where(
+            AccountToken.token_hash == token_hash,
+            AccountToken.purpose == "email_verification",
+            AccountToken.expires_at > now,
+        ))
+        if not token:
+            raise HTTPException(400, "This verification link is invalid or has expired.")
+        status = session.get(EmailVerification, token.user_id)
+        if not status:
+            raise HTTPException(400, "This verification link is invalid or has expired.")
+        status.verified_at = now
+        session.query(AccountToken).filter(AccountToken.user_id == token.user_id,
+            AccountToken.purpose == "email_verification").delete(synchronize_session=False)
+        session.commit()
+    return {"message": "Email verified. You can now sign in."}
+
+
 def deliver_password_reset_email(email: str, token: str) -> None:
     try:
         if send_password_reset_email(email, token):
@@ -325,9 +428,12 @@ def confirm_password_reset(payload: PasswordResetIn, request: Request) -> dict[s
 
 
 @app.post("/api/auth/register", status_code=201)
-def register(payload: RegisterIn, response: Response, request: Request) -> dict[str, Any]:
+def register(payload: RegisterIn, response: Response, request: Request, background_tasks: BackgroundTasks) -> dict[str, Any]:
     validate_request_origin(request)
     name, email = payload.name.strip(), payload.email.strip().casefold()
+    verification_required = os.getenv("EMAIL_VERIFICATION_REQUIRED", "false").lower() == "true"
+    if verification_required and (not os.getenv("SMTP_HOST", "").strip() or not os.getenv("SMTP_FROM", "").strip()):
+        raise HTTPException(503, "Email verification is enabled but email delivery is not configured.")
     if not name or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         raise HTTPException(422, "Enter a valid name and email address")
     with Session() as session:
@@ -335,6 +441,17 @@ def register(payload: RegisterIn, response: Response, request: Request) -> dict[
             raise HTTPException(409, "An account with this email already exists")
         user = User(display_name=name, email=email, password_hash=password_digest(payload.password))
         session.add(user)
+        session.flush()
+        if verification_required:
+            now = datetime.now(timezone.utc)
+            token = secrets.token_urlsafe(32)
+            session.add(EmailVerification(user_id=user.id, verified_at=None))
+            session.add(AccountToken(user_id=user.id, purpose="email_verification",
+                token_hash=hashlib.sha256(token.encode()).hexdigest(),
+                expires_at=now + timedelta(hours=24)))
+            session.commit()
+            background_tasks.add_task(deliver_email_verification, email, token)
+            return {"verification_required": True, "message": "Check your email for a verification link before signing in."}
         session.commit()
         session.refresh(user)
         set_login_cookie(response, session, user)
@@ -349,6 +466,9 @@ def login(payload: LoginIn, response: Response, request: Request) -> dict[str, A
         user = session.scalar(select(User).where(User.email == payload.email.strip().casefold()))
         if not user or not password_matches(payload.password, user.password_hash):
             raise HTTPException(401, "Email or password is incorrect")
+        verification = session.get(EmailVerification, user.id)
+        if verification and verification.verified_at is None:
+            raise HTTPException(403, "Verify your email before signing in. You can request a new verification link.")
         set_login_cookie(response, session, user)
         session.commit()
         return profile(user)
