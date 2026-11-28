@@ -16,17 +16,20 @@ uvicorn backend.app:app --reload
 
 Keep the API running. In a second terminal, run `npm run dev` and open `http://localhost:5173`. Vite proxies sign-in requests to the local API. The API loads local settings from `.env` and defaults to SQLite at `./spendsense.db`; set `DATABASE_URL` to use PostgreSQL. Swagger docs are at `http://localhost:8000/docs`.
 
+When SMTP is not configured, forgot-password works in local development through a one-time link displayed only for direct loopback requests. Remote access requires SMTP delivery; password reset links expire after 30 minutes and can only be used once.
+
 ## Features
 
-- CSV import with common bank header aliases, merchant-based category suggestions, local storage, and CSV export.
-- Editable monthly category budgets, spending dashboard, category breakdown, month-end run-rate forecast, and anomaly alerts.
-- Merchant categorization rules and a local question assistant for spending summaries.
-- FastAPI service for persistent transactions, CSV parsing, forecasts, unusual-transaction detection, and categorization. The classifier uses a scikit-learn TF-IDF/logistic-regression model when enough labeled examples are supplied, with transparent keyword rules as a fallback.
-- PostgreSQL-ready persistence behind `DATABASE_URL`; SQLite keeps the demo easy to run locally.
+- CSV import with bank-header aliases, editable review, duplicate detection, income/expense detection, category suggestions, and CSV export. Transactions can also be added, edited, searched, filtered, sorted, selected in bulk, and deleted.
+- Monthly category budgets, cash-flow dashboard, yearly and monthly insights, month-end forecast, recurring-payment estimates, and unusual-transaction alerts.
+- Multiple isolated local workspaces, custom merchant categorization rules, a local question assistant, dark mode, and JSON backup/restore for browser-local finance data.
+- Account registration and sign-in, optional email verification and authenticator MFA, password recovery and changes, and session review/revocation. Transaction and budget data remains in the browser.
+- FastAPI service for account security and transaction analysis. Its optional classifier uses a scikit-learn TF-IDF/logistic-regression model when enough labeled examples are supplied, with transparent keyword rules as a fallback.
+- PostgreSQL-ready account persistence behind `DATABASE_URL`; SQLite keeps the demo easy to run locally.
 
 ## CSV format
 
-The importer recognizes date, merchant/description/payee/narration, and amount/debit/value columns. Category, location, and method are optional. Amounts are treated as absolute spend values (debits and credits are both imported as positive amounts). Export writes `date,merchant,category,location,amount,method`.
+The importer recognizes date, merchant/description/payee/narration, amount, credit/deposit, debit/withdrawal, and transaction-type columns. Category, location, and payment method are optional. Explicit type labels and separate credit/debit columns determine the direction; mixed signed amount columns treat positive values as income and negative values as expenses. A plain unsigned amount column defaults to expenses. Amounts are stored as positive values with a separate direction. Export writes `date,merchant,category,location,amount,direction,method`.
 
 ## Privacy notes
 

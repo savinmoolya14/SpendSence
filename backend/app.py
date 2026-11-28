@@ -5,15 +5,17 @@ import csv
 import base64
 import hashlib
 import hmac
+import ipaddress
 import secrets
 import io
 import os
 import json
+import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
 import re
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -27,6 +29,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
 from dotenv import load_dotenv
 
 load_dotenv()
+logger = logging.getLogger(__name__)
 
 
 CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
@@ -155,6 +158,21 @@ def validate_request_origin(request: Request) -> None:
         raise HTTPException(403, "Request origin is not allowed")
 
 
+def local_password_reset_fallback(request: Request) -> bool:
+    """Allow a visible reset link only for direct loopback development requests."""
+    if os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip():
+        return False
+    origin = request.headers.get("origin", "").rstrip("/")
+    client_host = request.client.host if request.client else ""
+    try:
+        parts = urlsplit(origin)
+        origin_is_local = parts.scheme == "http" and parts.hostname in {"localhost", "127.0.0.1", "::1"}
+        client_is_local = client_host.casefold() == "localhost" or ipaddress.ip_address(client_host).is_loopback
+        return bool(origin_is_local and client_is_local)
+    except ValueError:
+        return False
+
+
 class RegisterIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     email: str = Field(min_length=3, max_length=320)
@@ -173,6 +191,11 @@ class EmailIn(BaseModel):
 class PasswordResetIn(BaseModel):
     token: str = Field(min_length=20, max_length=200)
     password: str = Field(min_length=12, max_length=256)
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=256)
+    new_password: str = Field(min_length=12, max_length=256)
 
 
 class AccountTokenIn(BaseModel):
@@ -399,8 +422,10 @@ def deliver_email_verification(email: str, token: str) -> None:
     try:
         if send_email_verification(email, token):
             return
-    except (OSError, smtplib.SMTPException):
-        pass
+    except (OSError, smtplib.SMTPException, ValueError, UnicodeError) as error:
+        logger.warning("Email verification delivery failed (%s); token invalidated.", type(error).__name__)
+    else:
+        logger.warning("Email verification was not delivered; token invalidated.")
     digest = hashlib.sha256(token.encode()).hexdigest()
     with Session() as session:
         session.query(AccountToken).filter(AccountToken.token_hash == digest).delete()
@@ -410,6 +435,8 @@ def deliver_email_verification(email: str, token: str) -> None:
 @app.post("/api/auth/email-verification/request")
 def request_email_verification(payload: EmailIn, request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
     validate_request_origin(request)
+    if not os.getenv("SMTP_HOST", "").strip() or not os.getenv("SMTP_FROM", "").strip():
+        raise HTTPException(503, "Email delivery is not configured. Set SMTP_HOST and SMTP_FROM to use email verification.")
     email = payload.email.strip().casefold()
     if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email) and os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip():
         with Session() as session:
@@ -461,8 +488,10 @@ def deliver_password_reset_email(email: str, token: str) -> None:
     try:
         if send_password_reset_email(email, token):
             return
-    except (OSError, smtplib.SMTPException):
-        pass
+    except (OSError, smtplib.SMTPException, ValueError, UnicodeError) as error:
+        logger.warning("Password reset email delivery failed (%s); token invalidated.", type(error).__name__)
+    else:
+        logger.warning("Password reset email was not delivered; token invalidated.")
     digest = hashlib.sha256(token.encode()).hexdigest()
     with Session() as session:
         session.query(AccountToken).filter(AccountToken.token_hash == digest).delete()
@@ -472,24 +501,38 @@ def deliver_password_reset_email(email: str, token: str) -> None:
 @app.post("/api/auth/password-reset/request")
 def request_password_reset(payload: EmailIn, request: Request, background_tasks: BackgroundTasks) -> dict[str, str]:
     validate_request_origin(request)
+    email_delivery = bool(os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip())
+    local_fallback = not email_delivery and local_password_reset_fallback(request)
+    if not email_delivery and not local_fallback:
+        raise HTTPException(503, "Email delivery is not configured. Set SMTP_HOST and SMTP_FROM to use password recovery.")
     email = payload.email.strip().casefold()
+    reset_url = None
     if re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
         with Session() as session:
             user = session.scalar(select(User).where(User.email == email))
-            if user and os.getenv("SMTP_HOST", "").strip() and os.getenv("SMTP_FROM", "").strip():
+            if user:
                 now = datetime.now(timezone.utc)
                 recent = session.scalar(select(AccountToken).where(
                     AccountToken.user_id == user.id,
                     AccountToken.purpose == "password_reset",
                     AccountToken.expires_at > now,
                 ))
-                if not recent:
+                if local_fallback or not recent:
+                    session.query(AccountToken).filter(AccountToken.user_id == user.id,
+                        AccountToken.purpose == "password_reset").delete(synchronize_session=False)
                     token = secrets.token_urlsafe(32)
                     session.add(AccountToken(user_id=user.id, purpose="password_reset",
                         token_hash=hashlib.sha256(token.encode()).hexdigest(),
                         expires_at=now + timedelta(minutes=30)))
                     session.commit()
-                    background_tasks.add_task(deliver_password_reset_email, email, token)
+                    if local_fallback:
+                        reset_url = request.headers["origin"].rstrip("/") + "/#reset_token=" + token
+                    else:
+                        background_tasks.add_task(deliver_password_reset_email, email, token)
+    if local_fallback:
+        reset_url = reset_url or request.headers["origin"].rstrip("/") + "/#reset_token=" + secrets.token_urlsafe(32)
+        return {"message": "If the address matches an account, a local password reset link is available below.",
+                "reset_url": reset_url}
     return {"message": "If an account matches that address, password reset instructions will be sent."}
 
 
@@ -516,6 +559,28 @@ def confirm_password_reset(payload: PasswordResetIn, request: Request) -> dict[s
         session.query(AccountToken).filter(AccountToken.user_id == user.id).delete(synchronize_session=False)
         session.commit()
     return {"message": "Your password was changed. Sign in with the new password."}
+
+
+@app.post("/api/auth/password/change")
+def change_password(payload: PasswordChangeIn, request: Request) -> dict[str, str]:
+    validate_request_origin(request)
+    with Session() as session:
+        user = current_user(request, session)
+        if not user:
+            raise HTTPException(401, "Sign in to change your password.")
+        if not password_matches(payload.current_password, user.password_hash):
+            raise HTTPException(401, "Current password is incorrect.")
+        if password_matches(payload.new_password, user.password_hash):
+            raise HTTPException(400, "Choose a new password different from your current password.")
+        user.password_hash = password_digest(payload.new_password)
+        current_token = request.cookies.get("spendsense_session", "")
+        current_hash = hashlib.sha256(current_token.encode()).hexdigest()
+        sessions = session.scalars(select(LoginSession).where(LoginSession.user_id == user.id)).all()
+        for login_session in sessions:
+            if not hmac.compare_digest(login_session.token_hash, current_hash):
+                session.delete(login_session)
+        session.commit()
+    return {"message": "Password changed. Other signed-in sessions were signed out."}
 
 
 @app.post("/api/auth/register", status_code=201)
