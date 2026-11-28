@@ -134,13 +134,17 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="SpendSense API", version="1.0.0", description="Local-first transaction analysis API", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=os.getenv("CORS_ORIGINS", "http://localhost:5173").split(","), allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
 PUBLIC_ORIGIN = os.getenv("PUBLIC_ORIGIN", os.getenv("CORS_ORIGINS", "http://localhost:5173").split(",")[0]).rstrip("/")
+ALLOWED_ORIGINS = {origin.strip().rstrip("/") for origin in os.getenv("CORS_ORIGINS", PUBLIC_ORIGIN).split(",") if origin.strip()}
+ALLOWED_ORIGINS.add(PUBLIC_ORIGIN)
+if engine.dialect.name == "sqlite":
+    ALLOWED_ORIGINS.update({"http://localhost:5173", "http://127.0.0.1:5173"})
+app.add_middleware(CORSMiddleware, allow_origins=sorted(ALLOWED_ORIGINS), allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
 
 
 def validate_request_origin(request: Request) -> None:
     origin = request.headers.get("origin", "").rstrip("/")
-    if not origin or not hmac.compare_digest(origin, PUBLIC_ORIGIN):
+    if not origin or not any(hmac.compare_digest(origin, allowed) for allowed in ALLOWED_ORIGINS):
         raise HTTPException(403, "Request origin is not allowed")
 
 
