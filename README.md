@@ -42,10 +42,19 @@ SpendSense can be deployed as a static, local-first web app. The deployment runs
 
 Requirements: Docker Engine with the Compose plugin.
 
-Copy .env.example to .env, set both database passwords to separate random 64-character hexadecimal values, then run:
-    docker compose up --build -d
+Copy `.env.example` to `.env`. Set `POSTGRES_ADMIN_PASSWORD` and `SPENDSENSE_DB_PASSWORD` to different random 64-character hexadecimal values. For a remote HTTPS site, set `PUBLIC_ORIGIN` to the exact browser origin (for example, `https://spendsense.example.com`) and set `COOKIE_SECURE=true`. Configure `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM` for password recovery; add `SMTP_USERNAME` and `SMTP_PASSWORD` when the relay requires authentication. Set `EMAIL_VERIFICATION_REQUIRED=true` only when SMTP delivery is ready. Set a stable `MFA_ENCRYPTION_KEY` if you want authenticator MFA enabled. Keep `.env` private; it is excluded from Git and Docker build contexts.
 
-Open http://localhost:8080 for local use. The app binds only to 127.0.0.1 so a TLS reverse proxy can be placed in front. Do not expose the HTTP port publicly. Set SPENDSENSE_PORT to change the local bind port.
+Before starting the services, run the production preflight and validate the Compose file. The preflight reports missing settings without printing their values:
+
+```sh
+python deploy/preflight.py --production
+docker compose config --quiet
+docker compose up --build -d
+```
+
+The web container binds only to `127.0.0.1:8080` by default so a same-host TLS reverse proxy can sit in front. Do not expose the HTTP port publicly. The reverse proxy must redirect HTTP to HTTPS, forward the original client IP in `X-Forwarded-For`, and emit HSTS. Its HTTPS origin must exactly match `PUBLIC_ORIGIN`; set `SPENDSENSE_PORT` to change the loopback bind port. Open `http://localhost:8080` only for local HTTP use, with `COOKIE_SECURE=false`.
+
+After startup, check `docker compose ps` and confirm the web, API, and database services report healthy. Use `docker compose logs spendsense-api` to inspect startup or SMTP delivery failures; logs never include reset tokens or SMTP credentials.
 
 The login service requires the API and PostgreSQL services from Compose; static-only hosting does not provide account login. Configure a same-host TLS reverse proxy that forwards the original client IP in X-Forwarded-For, redirects HTTP to HTTPS, and emits HSTS. Its HTTPS origin must match PUBLIC_ORIGIN and COOKIE_SECURE must be true.
 
