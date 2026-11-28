@@ -129,7 +129,14 @@ Session = sessionmaker(bind=engine, autoflush=False)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(engine)
+    from alembic import command
+    from alembic.config import Config
+    from pathlib import Path
+
+    migration_config = Config(str(Path(__file__).resolve().parent.parent / "alembic.ini"))
+    with engine.begin() as connection:
+        migration_config.attributes["connection"] = connection
+        command.upgrade(migration_config, "head")
     yield
 
 
